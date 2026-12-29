@@ -110,5 +110,9 @@ jobs:
           assert.equal(run('csvCell(\'A"B\')'), '"A""B"');
           assert.equal(run('isValidOrder({...orders[0], amount: -1})'), false);
           assert.ok(run('orderTable([{...orders[0], customer: "<img>"}]).includes("&lt;img&gt;")'));
-          console.log('Order filters, seed validation, HTML escaping and CSV formula guard passed.');
+          assert.equal(run('money(0.01)'), '$0.01');
+          assert.equal(run('money(1.5)'), '$1.50');
+          assert.equal(run('money(8400)'), '$8,400');
+          assert.ok(run('orderTable([{...orders[0], amount: 1234.56}]).includes("$1,234.56")'));
+          console.log('Order filters, seed validation, HTML escaping, CSV formula guard and currency precision passed.');
           JS
