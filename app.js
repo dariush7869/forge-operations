@@ -1,8 +1,10 @@
 "use strict";
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
-const money = new Intl.NumberFormat("en-US", {style:"currency",currency:"USD",maximumFractionDigits:0});
+const wholeMoney = new Intl.NumberFormat("en-US", {style:"currency",currency:"USD",maximumFractionDigits:0});
 const fullMoney = new Intl.NumberFormat("en-US", {style:"currency",currency:"USD"});
+// Keep whole-dollar amounts compact, but never hide cents entered in the order form.
+const money = value => { const cents = Math.round(value * 100); return (cents % 100 === 0 ? wholeMoney : fullMoney).format(cents / 100); };
 const number = new Intl.NumberFormat("en-US");
 const stock = [
   {name:"Steel profiles",units:420,sku:"ST-101",capacity:600,color:"#356c56"},
@@ -41,7 +43,7 @@ function renderMetrics(){
  const customers=new Set(orders.map(o=>o.customer.toLowerCase())).size;
  const units=sum(stock.map(x=>x.units));
  $("#metrics").innerHTML=[
-  metric("Delivered revenue",money.format(revenue),"＄",number.format(delivered)+" delivered","all demo orders"),
+  metric("Delivered revenue",money(revenue),"＄",number.format(delivered)+" delivered","all demo orders"),
   metric("Open orders",number.format(active),"▤",number.format(orders.length)+" total","including delivered"),
   metric("Inventory units",number.format(units),"▥",stock.length+" categories","sample stock"),
   metric("Customers",number.format(customers),"◎",number.format(customers)+" accounts","in demo records")
@@ -56,8 +58,8 @@ const chartData={
 function renderChart(period="month"){
  const d=chartData[period];const total=sum(d.current),prior=sum(d.prior);
  const max=Math.ceil(Math.max(...d.current,...d.prior)/10000)*10000;
- $("#chart-total").textContent=money.format(total);$("#chart-delta").textContent="↑ "+((total/prior-1)*100).toFixed(1)+"%";
- $("#chart").innerHTML='<div class="axis" aria-hidden="true">'+[max,max*.75,max*.5,max*.25,0].map(x=>'<span>'+ (x?"$"+(x/1000).toLocaleString("en-US")+"k":"$0")+'</span>').join("")+'</div><div class="plot"><div class="plot-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="bar-columns" style="grid-template-columns:repeat('+d.labels.length+',minmax(0,1fr))">'+d.labels.map((label,i)=>'<div class="bar-column"><div class="bars"><span tabindex="0" class="bar primary-bar" role="img" aria-label="'+safe(label)+', current '+money.format(d.current[i])+'" title="'+safe(label)+': '+money.format(d.current[i])+'" style="height:'+(d.current[i]/max*100)+'%"></span><span tabindex="0" class="bar prior-bar" role="img" aria-label="'+safe(label)+', previous '+money.format(d.prior[i])+'" title="'+safe(label)+' previous: '+money.format(d.prior[i])+'" style="height:'+(d.prior[i]/max*100)+'%"></span></div><div class="bar-label">'+safe(label)+'</div></div>').join("")+'</div></div>';
+ $("#chart-total").textContent=money(total);$("#chart-delta").textContent="↑ "+((total/prior-1)*100).toFixed(1)+"%";
+ $("#chart").innerHTML='<div class="axis" aria-hidden="true">'+[max,max*.75,max*.5,max*.25,0].map(x=>'<span>'+ (x?"$"+(x/1000).toLocaleString("en-US")+"k":"$0")+'</span>').join("")+'</div><div class="plot"><div class="plot-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="bar-columns" style="grid-template-columns:repeat('+d.labels.length+',minmax(0,1fr))">'+d.labels.map((label,i)=>'<div class="bar-column"><div class="bars"><span tabindex="0" class="bar primary-bar" role="img" aria-label="'+safe(label)+', current '+money(d.current[i])+'" title="'+safe(label)+': '+money(d.current[i])+'" style="height:'+(d.current[i]/max*100)+'%"></span><span tabindex="0" class="bar prior-bar" role="img" aria-label="'+safe(label)+', previous '+money(d.prior[i])+'" title="'+safe(label)+' previous: '+money(d.prior[i])+'" style="height:'+(d.prior[i]/max*100)+'%"></span></div><div class="bar-label">'+safe(label)+'</div></div>').join("")+'</div></div>';
  $$(".segmented button").forEach(b=>{const selected=b.dataset.period===period;b.classList.toggle("selected",selected);b.setAttribute("aria-pressed",String(selected));});
 }
 function renderStock(){
@@ -72,7 +74,7 @@ function renderStock(){
 }
 function orderTable(data){
  if(!data.length)return '<p class="empty">No orders match your filters.</p>';
- return '<table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Date</th><th>Amount</th><th>Status</th><th><span class="sr-only">Action</span></th></tr></thead><tbody>'+data.map(o=>'<tr><td><strong>#'+safe(o.id)+'</strong></td><td>'+safe(o.customer)+'</td><td>'+safe(o.product)+'</td><td>'+safe(dateLabel(o.date))+'</td><td><strong>'+money.format(o.amount)+'</strong></td><td><span class="status '+o.status.toLowerCase()+'">'+safe(o.status)+'</span></td><td><button class="table-action" data-order="'+safe(o.id)+'" aria-label="View order '+safe(o.id)+'">Details ↗</button></td></tr>').join("")+'</tbody></table>';
+ return '<table><thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Date</th><th>Amount</th><th>Status</th><th><span class="sr-only">Action</span></th></tr></thead><tbody>'+data.map(o=>'<tr><td><strong>#'+safe(o.id)+'</strong></td><td>'+safe(o.customer)+'</td><td>'+safe(o.product)+'</td><td>'+safe(dateLabel(o.date))+'</td><td><strong>'+money(o.amount)+'</strong></td><td><span class="status '+o.status.toLowerCase()+'">'+safe(o.status)+'</span></td><td><button class="table-action" data-order="'+safe(o.id)+'" aria-label="View order '+safe(o.id)+'">Details ↗</button></td></tr>').join("")+'</tbody></table>';
 }
 function filteredOrders(){
  const search=$("#search").value.trim().toLowerCase();const status=$("#status-filter").value;
@@ -83,7 +85,7 @@ function renderOrders(){
  const filtered=filteredOrders();$("#orders-table").innerHTML=orderTable(filtered);$("#results-count").textContent=filtered.length+" of "+orders.length+" orders";
  const grouped=new Map();
  orders.forEach(o=>{const key=o.customer.toLowerCase();if(!grouped.has(key))grouped.set(key,{name:o.customer,count:0,amount:0});const g=grouped.get(key);g.count++;g.amount+=o.amount;});
- $("#customer-table").innerHTML='<table><thead><tr><th>Account</th><th>Orders</th><th>Total order value</th></tr></thead><tbody>'+Array.from(grouped.values()).sort((a,b)=>b.amount-a.amount).map(c=>'<tr><td><strong>'+safe(c.name)+'</strong></td><td>'+c.count+'</td><td>'+money.format(c.amount)+'</td></tr>').join("")+'</tbody></table>';
+ $("#customer-table").innerHTML='<table><thead><tr><th>Account</th><th>Orders</th><th>Total order value</th></tr></thead><tbody>'+Array.from(grouped.values()).sort((a,b)=>b.amount-a.amount).map(c=>'<tr><td><strong>'+safe(c.name)+'</strong></td><td>'+c.count+'</td><td>'+money(c.amount)+'</td></tr>').join("")+'</tbody></table>';
 }
 function renderAll(){renderMetrics();renderStock();renderOrders();}
 const viewNames={overview:"Overview",orders:"Orders",inventory:"Inventory",customers:"Customers"};
