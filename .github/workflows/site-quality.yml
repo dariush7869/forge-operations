@@ -1,0 +1,114 @@
+name: Site quality checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+      - name: Verify static links and accessibility references
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import unquote, urlsplit
+          import subprocess
+          
+          root = Path.cwd()
+          errors = []
+          class Site(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids = set()
+                  self.refs = []
+                  self.idrefs = []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  id_ = a.get('id')
+                  if id_:
+                      if id_ in self.ids:
+                          errors.append('Duplicate id: ' + id_)
+                      self.ids.add(id_)
+                  for attr in ('src', 'href'):
+                      if a.get(attr):
+                          self.refs.append(a[attr])
+                  for attr in ('for', 'aria-controls', 'aria-labelledby', 'aria-describedby'):
+                      if a.get(attr):
+                          self.idrefs.extend(a[attr].split())
+                  if tag == 'dialog' and not (a.get('aria-label') or a.get('aria-labelledby')):
+                      errors.append('Unnamed dialog: ' + str(id_))
+                  if tag == 'img' and 'alt' not in a:
+                      errors.append('Image missing alt: ' + str(a.get('src')))
+          
+          page = root / 'index.html'
+          assert page.is_file(), 'Missing index.html'
+          site = Site()
+          site.feed(page.read_text(encoding='utf-8'))
+          for target in site.idrefs:
+              if target not in site.ids:
+                  errors.append('Missing ID target: ' + target)
+          for ref in site.refs:
+              url = urlsplit(ref)
+              if url.scheme or url.netloc:
+                  continue
+              if url.path and not (root / unquote(url.path)).is_file():
+                  errors.append('Missing local asset: ' + ref)
+              if not url.path and url.fragment and unquote(url.fragment) not in site.ids:
+                  errors.append('Missing anchor: ' + ref)
+          if errors:
+              raise SystemExit('\n'.join(errors))
+          print('Static HTML checks passed:', len(site.ids), 'IDs')
+          PY
+      - name: Check JavaScript syntax
+        run: node --check app.js
+      - name: Regression smoke tests (DOM stubs)
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const nodes = new Map();
+          function get(selector) {
+            if (!nodes.has(selector)) nodes.set(selector, {
+              value: selector === '#status-filter' ? 'all' : '',
+              innerHTML: '', textContent: '', style: {}, dataset: {},
+              classList: { toggle() {}, remove() {} },
+              addEventListener() {}, setAttribute() {}, focus() {}
+            });
+            return nodes.get(selector);
+          }
+          get('#order-form').elements = { product: get('product'), customer: get('customer') };
+          const context = vm.createContext({
+            document: { querySelector: get, querySelectorAll: () => [], addEventListener() {} },
+            localStorage: { getItem: () => null },
+            window: { addEventListener() {}, scrollTo() {} }, location: { hash: '' }
+          });
+          vm.runInContext(fs.readFileSync('app.js', 'utf8'), context);
+          const run = s => vm.runInContext(s, context);
+          assert.ok(run('orders.length > 0 && orders.every(isValidOrder)'));
+          assert.equal(run('filteredOrders().length'), run('orders.length'));
+          get('#search').value = 'Northline';
+          assert.ok(run('filteredOrders().length > 0 && filteredOrders().every(o => o.customer.includes("Northline"))'));
+          get('#search').value = 'no matching customer';
+          assert.equal(run('filteredOrders().length'), 0);
+          get('#search').value = '';
+          get('#status-filter').value = 'Pending';
+          assert.ok(run('filteredOrders().length > 0 && filteredOrders().every(o => o.status === "Pending")'));
+          assert.equal(run('safe("<script>")'), '&lt;script&gt;');
+          assert.equal(run('csvCell("=1+1")'), '"\'=1+1"');
+          assert.equal(run('csvCell(\'A"B\')'), '"A""B"');
+          assert.equal(run('isValidOrder({...orders[0], amount: -1})'), false);
+          assert.ok(run('orderTable([{...orders[0], customer: "<img>"}]).includes("&lt;img&gt;")'));
+          console.log('Order filters, seed validation, HTML escaping and CSV formula guard passed.');
+          JS
